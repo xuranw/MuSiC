@@ -37,6 +37,7 @@ music.basic = function(Y, X, S, Sigma, iter.max, nu, eps){
   lm.D = nnls(X, Y)
   r = resid(lm.D);
   weight.gene = 1/(nu + r^2 + colSums( (lm.D$x*S)^2*t(Sigma)  ))
+  weight.gene = pmin(pmax(weight.gene, 0.01), 100)  # [FIX] bound weight ratio
   Y.weight = Y*sqrt(weight.gene)
   D.weight = sweep(X, 1, sqrt(weight.gene), '*')
   lm.D.weight = nnls(D.weight, Y.weight)
@@ -45,6 +46,7 @@ music.basic = function(Y, X, S, Sigma, iter.max, nu, eps){
   r = resid(lm.D.weight)
   for(iter in 1:iter.max){
     weight.gene = 1/(nu + r^2 + colSums( (lm.D.weight$x*S)^2*t(Sigma)  ))
+    weight.gene = pmin(pmax(weight.gene, 0.01), 100)  # [FIX] bound weight ratio
     Y.weight = Y*sqrt(weight.gene)
     D.weight = X * as.matrix(sqrt(weight.gene))[,rep(1,k)]
     lm.D.weight = nnls(D.weight, Y.weight )
@@ -55,7 +57,14 @@ music.basic = function(Y, X, S, Sigma, iter.max, nu, eps){
       r = r.new
       R.squared = 1 - var(Y - X%*%as.matrix(lm.D.weight$x))/var(Y)
       fitted = X%*%as.matrix(lm.D.weight$x)
-      var.p = diag(solve(t(D.weight)%*%D.weight)) * mean(r^2)/sum(lm.D.weight$x)^2
+      XtX = t(D.weight) %*% D.weight  # [FIX] robust variance
+      if(kappa(XtX, exact=TRUE) > 1e10){
+        warning("High collinearity detected; variance estimates unreliable.")
+        var.p = diag(MASS::ginv(XtX)) * mean(r^2) / sum(lm.D.weight$x)^2
+      } else {
+        var.p = diag(solve(XtX)) * mean(r^2) / sum(lm.D.weight$x)^2
+      }
+      p.weight = pmax(p.weight, 0); p.weight = p.weight/sum(p.weight)  # [FIX] no-negative guard
       return(list(p.nnls = (lm.D$x)/sum(lm.D$x), q.nnls = lm.D$x, fit.nnls = fitted(lm.D), resid.nnls = resid(lm.D),
                   p.weight = p.weight, q.weight = lm.D.weight$x, fit.weight = fitted, resid.weight =  Y - X%*%as.matrix(lm.D.weight$x),
                   weight.gene = weight.gene, converge = paste0('Converge at ', iter),
@@ -66,7 +75,14 @@ music.basic = function(Y, X, S, Sigma, iter.max, nu, eps){
   }
   fitted = X%*%as.matrix(lm.D.weight$x)
   R.squared = 1 - var(Y - X%*%as.matrix(lm.D.weight$x))/var(Y)
-  var.p = diag(solve(t(D.weight)%*%D.weight)) * mean(r^2)/sum(lm.D.weight$x)^2
+  XtX = t(D.weight) %*% D.weight  # [FIX] robust variance
+  if(kappa(XtX, exact=TRUE) > 1e10){
+    warning("High collinearity detected; variance estimates unreliable.")
+    var.p = diag(MASS::ginv(XtX)) * mean(r^2) / sum(lm.D.weight$x)^2
+  } else {
+    var.p = diag(solve(XtX)) * mean(r^2) / sum(lm.D.weight$x)^2
+  }
+  p.weight = pmax(p.weight, 0); p.weight = p.weight/sum(p.weight)  # [FIX] no-negative guard
   return(list(p.nnls = (lm.D$x)/sum(lm.D$x), q.nnls = lm.D$x, fit.nnls = fitted(lm.D), resid.nnls = resid(lm.D),
               p.weight = p.weight, q.weight = lm.D.weight$x, fit.weight = fitted, resid.weight =  Y - X%*%as.matrix(lm.D.weight$x),
               weight.gene = weight.gene, converge = 'Reach Maxiter', rsd = r,
@@ -200,7 +216,10 @@ music.basic.ct = function(Y, X, S, Sigma.ct, iter.max, nu, eps){
   
   lm.D = nnls(X, Y)
   r = resid(lm.D);
-  weight.gene = 1/(nu + r^2 + weight.cal.ct(lm.D$x*S, Sigma.ct))
+  denom = nu + r^2 + weight.cal.ct(lm.D$x*S, Sigma.ct)  # [FIX] guard negative covariance
+  denom = pmax(denom, 1e-6)
+  weight.gene = 1/denom
+  weight.gene = pmin(pmax(weight.gene, 0.01), 100)  # [FIX] bound weight ratio
   Y.weight = Y*sqrt(weight.gene)
   D.weight = sweep(X, 1, sqrt(weight.gene), '*')
   lm.D.weight = nnls(D.weight, Y.weight)
@@ -208,7 +227,10 @@ music.basic.ct = function(Y, X, S, Sigma.ct, iter.max, nu, eps){
   p.weight.iter = p.weight
   r = resid(lm.D.weight)
   for(iter in 1:iter.max){
-    weight.gene = 1/(nu + r^2 + weight.cal.ct(lm.D$x*S, Sigma.ct))
+    denom = nu + r^2 + weight.cal.ct(lm.D$x*S, Sigma.ct)  # [FIX] guard negative covariance
+    denom = pmax(denom, 1e-6)
+    weight.gene = 1/denom
+    weight.gene = pmin(pmax(weight.gene, 0.01), 100)  # [FIX] bound weight ratio
     Y.weight = Y*sqrt(weight.gene)
     D.weight = X * as.matrix(sqrt(weight.gene))[,rep(1,k)]
     lm.D.weight = nnls(D.weight, Y.weight )
@@ -219,7 +241,14 @@ music.basic.ct = function(Y, X, S, Sigma.ct, iter.max, nu, eps){
       r = r.new
       R.squared = 1 - var(Y - X%*%as.matrix(lm.D.weight$x))/var(Y)
       fitted = X%*%as.matrix(lm.D.weight$x)
-      var.p = diag(solve(t(D.weight)%*%D.weight)) * mean(r^2)/sum(lm.D.weight$x)^2
+      XtX = t(D.weight) %*% D.weight  # [FIX] robust variance
+      if(kappa(XtX, exact=TRUE) > 1e10){
+        warning("High collinearity detected; variance estimates unreliable.")
+        var.p = diag(MASS::ginv(XtX)) * mean(r^2) / sum(lm.D.weight$x)^2
+      } else {
+        var.p = diag(solve(XtX)) * mean(r^2) / sum(lm.D.weight$x)^2
+      }
+      p.weight = pmax(p.weight, 0); p.weight = p.weight/sum(p.weight)  # [FIX] no-negative guard
       return(list(p.nnls = (lm.D$x)/sum(lm.D$x), q.nnls = lm.D$x, fit.nnls = fitted(lm.D), resid.nnls = resid(lm.D),
                   p.weight = p.weight, q.weight = lm.D.weight$x, fit.weight = fitted, resid.weight =  Y - X%*%as.matrix(lm.D.weight$x),
                   weight.gene = weight.gene, converge = paste0('Converge at ', iter),
@@ -231,7 +260,14 @@ music.basic.ct = function(Y, X, S, Sigma.ct, iter.max, nu, eps){
   }
   fitted = X%*%as.matrix(lm.D.weight$x)
   R.squared = 1 - var(Y - X%*%as.matrix(lm.D.weight$x))/var(Y)
-  var.p = diag(solve(t(D.weight)%*%D.weight)) * mean(r^2)/sum(lm.D.weight$x)^2
+  XtX = t(D.weight) %*% D.weight  # [FIX] robust variance
+  if(kappa(XtX, exact=TRUE) > 1e10){
+    warning("High collinearity detected; variance estimates unreliable.")
+    var.p = diag(MASS::ginv(XtX)) * mean(r^2) / sum(lm.D.weight$x)^2
+  } else {
+    var.p = diag(solve(XtX)) * mean(r^2) / sum(lm.D.weight$x)^2
+  }
+  p.weight = pmax(p.weight, 0); p.weight = p.weight/sum(p.weight)  # [FIX] no-negative guard
   return(list(p.nnls = (lm.D$x)/sum(lm.D$x), q.nnls = lm.D$x, fit.nnls = fitted(lm.D), resid.nnls = resid(lm.D),
               p.weight = p.weight, q.weight = lm.D.weight$x, fit.weight = fitted, resid.weight =  Y - X%*%as.matrix(lm.D.weight$x),
               weight.gene = weight.gene, converge = 'Reach Maxiter', rsd = r,
